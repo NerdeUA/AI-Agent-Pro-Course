@@ -76,7 +76,7 @@ search_step = RunnableLambda(prepare_data_for_writer)
 
 # 5. Створіть ланцюжок (chain) prompt → llm → parser
 writer_prompt = ChatPromptTemplate.from_messages([
-    ("system", "Ви — експерт-дослідник. Ваша задача — зібрати факти та написати детальний технічний звіт."),
+    ("system", system_prompt),
     ("human", "Тема: {topic}\nДані з інтернету: {search_results}")
 ])
 writer_chain = writer_prompt | llm | StrOutputParser()
