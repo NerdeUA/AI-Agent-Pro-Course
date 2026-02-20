@@ -1,3 +1,4 @@
+from calendar import c
 import os
 import json
 from typing import Optional
@@ -6,13 +7,14 @@ from datetime import datetime
 from langchain_openai import ChatOpenAI
 from langchain_core.prompts import ChatPromptTemplate
 from langchain_core.output_parsers import StrOutputParser
+from langchain_core.runnables import RunnableLambda, RunnablePassthrough
 from dotenv import load_dotenv
 
 load_dotenv()
 
 # 1. Створіть LLM
 llm = ChatOpenAI(
-    model="gpt-4",
+    model="gpt-5-nano",
     temperature=0.7,
     api_key=os.getenv("OPENAI_API_KEY")
 )
@@ -61,37 +63,42 @@ def save_report(topic: str, result: str, filename: Optional[str] = None) -> str:
     print(f"Report saved - {filename}")
     return filename
 
+def prepare_data_for_writer(input_data):
+    topic = input_data
+    results = search_web(topic)
+    
+    return {
+        "topic": topic,
+        "search_results": results
+    }
+
+search_step = RunnableLambda(prepare_data_for_writer)
+
 # 5. Створіть ланцюжок (chain) prompt → llm → parser
-prompt = ChatPromptTemplate.from_messages([
-    ("system", system_prompt),
-    ("human", """Ось інформація, яку я знайшов в інтернеті за темою '{topic}':
-
-{search_results}
-
-На основі цих даних підготуй короткий та зрозумілий звіт.""")
+writer_prompt = ChatPromptTemplate.from_messages([
+    ("system", "Ви — експерт-дослідник. Ваша задача — зібрати факти та написати детальний технічний звіт."),
+    ("human", "Тема: {topic}\nДані з інтернету: {search_results}")
 ])
-# print("Prompt template created:")
-# print(prompt)
-# print("=" * 60)
+writer_chain = writer_prompt | llm | StrOutputParser()
 
-
-
-chain = prompt | llm | StrOutputParser()
+editor_prompt = ChatPromptTemplate.from_messages([
+    ("system", "Ви — редактор. Ваша задача — перетворити складний технічний текст на цікавий та зрозумілий звіт для топ менеджменту."),
+    ("human", "Ось чорновий текст звіту. Зроби його зрозумілим, структурованим (з булітами) та додай висновок: \n\n{draft_report}")
+])
+editor_chain = editor_prompt | llm | StrOutputParser()
 
 # 6. Запустіть агента
-topic = "Витоки інформцації за останній місяць (грудень 2025 - лютий 2026) в сфері інформаційної безпеки"
-search_results = search_web(topic)
 
-# print(f"find in the Internet: {search_results}")
-# print("=" * 60)
+topic = "Загрози кібербезпеки в 2025-2026 році"
+raw_data = search_web(topic)
 
-final_report_text = chain.invoke({
-    "topic": topic, 
-    "search_results": search_results
-})
+full_automated_chain = search_step | writer_chain | editor_chain
+
+final_result = full_automated_chain.invoke(topic)
 
 save_report(
     topic=topic,
-    result=final_report_text, 
+    result=final_result, 
     filename="ai_education_report.json"
 )
+
